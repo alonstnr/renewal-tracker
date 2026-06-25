@@ -1,0 +1,30 @@
+{
+  "name": "renewal-tracker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Regulatory Renewal & License Tracker — a system-of-record for licenses, permits, certs and filing deadlines across jurisdictions, built on a maintained regulatory dataset. Airtable-backed.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "setup:airtable": "tsx scripts/setup-airtable.ts"
+  },
+  "dependencies": {
+    "airtable": "^0.12.2",
+    "next": "^14.2.35",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "autoprefixer": "^10.4.19",
+    "dotenv": "^16.4.5",
+    "postcss": "^8.4.39",
+    "tailwindcss": "^3.4.6",
+    "tsx": "^4.16.2",
+    "typescript": "^5.5.3"
+  }
+}
