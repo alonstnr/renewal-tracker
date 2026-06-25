@@ -13,6 +13,9 @@
 .env.local
 .env*.local
 
+# local claude permissions (personal, not committed)
+.claude/settings.local.json
+
 # misc
 .DS_Store
 *.pem
