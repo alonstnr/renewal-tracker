@@ -1,14 +1,17 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import AccessDenied from "@/components/AccessDenied";
 import Discovery, { type DiscoveryItem } from "@/components/Discovery";
 import SetupNotice from "@/components/SetupNotice";
 import {
   businesses,
+  canAccessBusiness,
   isAirtableConfigured,
   jurisdictions as jurisdictionsApi,
   licenses as licensesApi,
   requirements as requirementsApi,
 } from "@/lib/airtable";
+import { getCtx } from "@/lib/session";
 import { formatDate, urgencyOf } from "@/lib/dates";
 
 export const dynamic = "force-dynamic";
@@ -16,8 +19,13 @@ export const dynamic = "force-dynamic";
 export default async function BusinessDetailPage({ params }: { params: { id: string } }) {
   if (!isAirtableConfigured()) return <SetupNotice />;
 
+  const ctx = await getCtx();
+  if (!ctx) notFound();
+
   const business = await businesses.get(params.id);
   if (!business) notFound();
+  if (!(await canAccessBusiness(business, ctx)))
+    return <AccessDenied message="This business belongs to another account." />;
 
   const [tracked, allRequirements, allJurisdictions] = await Promise.all([
     licensesApi.listForBusiness(params.id),

@@ -163,6 +163,20 @@ function tableDefs(): any[] {
         // License link added after Licenses table exists.
       ],
     },
+    {
+      name: TABLES.users,
+      fields: [
+        { name: F.users.email, type: "singleLineText" },
+        { name: F.users.name, type: "singleLineText" },
+        {
+          name: F.users.role,
+          type: "singleSelect",
+          options: { choices: ["standard", "admin"].map((name) => ({ name })) },
+        },
+        { name: F.users.googleSub, type: "singleLineText" },
+        { name: F.users.lastLogin, type: "date", options: { dateFormat: { name: "iso" } } },
+      ],
+    },
   ];
 }
 
@@ -260,6 +274,11 @@ async function ensureLinks(tables: Record<string, TableMeta>): Promise<void> {
     name: F.tasks.license,
     type: "multipleRecordLinks",
     options: { linkedTableId: tables[TABLES.licenses].id },
+  });
+  await ensureField(tables[TABLES.businesses], {
+    name: F.businesses.owner,
+    type: "multipleRecordLinks",
+    options: { linkedTableId: tables[TABLES.users].id },
   });
 }
 
@@ -408,6 +427,24 @@ async function seed(): Promise<void> {
     },
   ]);
 
+  // Seed the initial admin user (first entry in ADMIN_EMAILS) so the sample data
+  // has an owner. Other users self-register on first Google sign-in.
+  const adminEmail = (process.env.ADMIN_EMAILS ?? "").split(",")[0]?.trim();
+  let adminUserId: string | undefined;
+  if (adminEmail) {
+    const userMap = await createRecords(TABLES.users, [
+      {
+        fields: {
+          [F.users.email]: adminEmail,
+          [F.users.role]: "admin",
+        },
+      },
+    ]);
+    adminUserId = userMap.get(adminEmail);
+  } else {
+    console.log("  • ADMIN_EMAILS not set — skipping admin user seed; sample data will be unowned.");
+  }
+
   // A sample business + a few licenses with a spread of due dates.
   const bizMap = await createRecords(TABLES.businesses, [
     {
@@ -417,6 +454,7 @@ async function seed(): Promise<void> {
         [F.businesses.state]: "CA",
         [F.businesses.address]: "100 Market St, Los Angeles, CA",
         [F.businesses.contactEmail]: "ops@acmebuilders.example",
+        ...(adminUserId ? { [F.businesses.owner]: [adminUserId] } : {}),
       },
     },
   ]);

@@ -13,9 +13,17 @@ export const TABLES = {
   businesses: "Businesses",
   licenses: "Licenses",
   tasks: "Tasks",
+  users: "Users",
 } as const;
 
 export const F = {
+  users: {
+    email: "Email",
+    name: "Name",
+    role: "Role",
+    googleSub: "GoogleSub",
+    lastLogin: "LastLogin",
+  },
   jurisdictions: {
     name: "Name",
     level: "Level",
@@ -40,6 +48,7 @@ export const F = {
     state: "State",
     address: "Address",
     contactEmail: "ContactEmail",
+    owner: "Owner",
   },
   licenses: {
     name: "Name",
@@ -77,6 +86,7 @@ export const RENEWAL_FREQUENCIES = [
   "Biennial",
 ] as const;
 export const LICENSE_STATUSES = ["Active", "Pending", "Expired", "Lapsed"] as const;
+export const USER_ROLES = ["standard", "admin"] as const;
 
 // Verticals the generic dataset can describe. Used to drive Discovery filtering.
 export const VERTICALS = [
@@ -93,3 +103,4 @@ export type RequirementCategory = (typeof REQUIREMENT_CATEGORIES)[number];
 export type RenewalFrequency = (typeof RENEWAL_FREQUENCIES)[number];
 export type LicenseStatus = (typeof LICENSE_STATUSES)[number];
 export type Vertical = (typeof VERTICALS)[number];
+export type Role = (typeof USER_ROLES)[number];

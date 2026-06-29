@@ -3,11 +3,20 @@ import type {
   LicenseStatus,
   RenewalFrequency,
   RequirementCategory,
+  Role,
 } from "./schema";
 
 /** All records carry the Airtable record id. */
 export interface BaseRecord {
   id: string;
+}
+
+export interface User extends BaseRecord {
+  email: string;
+  name?: string;
+  role: Role;
+  googleSub?: string;
+  lastLogin?: string;
 }
 
 export interface Jurisdiction extends BaseRecord {
@@ -37,6 +46,7 @@ export interface Business extends BaseRecord {
   state?: string;
   address?: string;
   contactEmail?: string;
+  ownerIds: string[];
 }
 
 export interface LicenseDocument {

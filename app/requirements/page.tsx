@@ -1,12 +1,18 @@
+import AccessDenied from "@/components/AccessDenied";
 import RequirementsManager from "@/components/RequirementsManager";
 import SetupNotice from "@/components/SetupNotice";
 import { isAirtableConfigured, jurisdictions as jApi, requirements as rApi } from "@/lib/airtable";
+import { getCtx, isAdminCtx } from "@/lib/session";
 import type { Jurisdiction, Requirement } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function RequirementsPage() {
   if (!isAirtableConfigured()) return <SetupNotice />;
+
+  const ctx = await getCtx();
+  if (!isAdminCtx(ctx))
+    return <AccessDenied message="The Regulatory Dataset is available to admins only." />;
 
   let requirements: Requirement[] = [];
   let jurisdictions: Jurisdiction[] = [];

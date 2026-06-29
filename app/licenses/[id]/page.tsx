@@ -1,15 +1,18 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import AccessDenied from "@/components/AccessDenied";
 import Checklist from "@/components/Checklist";
 import LicenseEditor from "@/components/LicenseEditor";
 import SetupNotice from "@/components/SetupNotice";
 import {
   businesses as businessesApi,
+  canAccessLicense,
   isAirtableConfigured,
   licenses as licensesApi,
   requirements as requirementsApi,
   tasks as tasksApi,
 } from "@/lib/airtable";
+import { getCtx } from "@/lib/session";
 import { formatDate, urgencyOf } from "@/lib/dates";
 
 export const dynamic = "force-dynamic";
@@ -17,8 +20,13 @@ export const dynamic = "force-dynamic";
 export default async function LicenseDetailPage({ params }: { params: { id: string } }) {
   if (!isAirtableConfigured()) return <SetupNotice />;
 
+  const ctx = await getCtx();
+  if (!ctx) notFound();
+
   const license = await licensesApi.get(params.id);
   if (!license) notFound();
+  if (!(await canAccessLicense(license, ctx)))
+    return <AccessDenied message="This license belongs to another account." />;
 
   const [tasks, requirement, business] = await Promise.all([
     tasksApi.listForLicense(license.id),

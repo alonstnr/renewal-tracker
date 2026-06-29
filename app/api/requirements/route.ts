@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
 import { requirements } from "@/lib/airtable";
+import { requireAdmin } from "@/lib/api-auth";
 
 export async function POST(request: Request) {
   try {
+    const ctx = await requireAdmin();
+    if (ctx instanceof NextResponse) return ctx;
+
     const body = await request.json();
     if (!body?.name) {
       return NextResponse.json({ error: "Name is required" }, { status: 400 });

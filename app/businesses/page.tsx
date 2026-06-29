@@ -1,7 +1,8 @@
 import Link from "next/link";
 import NewBusinessForm from "@/components/NewBusinessForm";
 import SetupNotice from "@/components/SetupNotice";
-import { businesses, isAirtableConfigured } from "@/lib/airtable";
+import { isAirtableConfigured, listBusinessesScoped } from "@/lib/airtable";
+import { getCtx } from "@/lib/session";
 import type { Business } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -11,10 +12,11 @@ export default async function BusinessesPage() {
     return <SetupNotice />;
   }
 
+  const ctx = await getCtx();
   let list: Business[] = [];
   let error: string | null = null;
   try {
-    list = await businesses.list();
+    if (ctx) list = await listBusinessesScoped(ctx);
   } catch (err) {
     error = (err as Error).message;
   }

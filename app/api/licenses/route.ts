@@ -1,13 +1,21 @@
 import { NextResponse } from "next/server";
-import { licenses, requirements } from "@/lib/airtable";
+import { canAccessBusinessIds, licenses, requirements } from "@/lib/airtable";
+import { requireCtx } from "@/lib/api-auth";
 import { addFrequency } from "@/lib/dates";
 
 export async function POST(request: Request) {
   try {
+    const ctx = await requireCtx();
+    if (ctx instanceof NextResponse) return ctx;
+
     const body = await request.json();
     if (!Array.isArray(body?.businessIds) || body.businessIds.length === 0) {
       return NextResponse.json({ error: "businessIds is required" }, { status: 400 });
     }
+
+    // The caller may only attach a license to a business they own.
+    if (!(await canAccessBusinessIds(body.businessIds, ctx)))
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
     // When tracking a requirement without an explicit due date, suggest one from
     // its renewal frequency so the license immediately shows up on the dashboard.

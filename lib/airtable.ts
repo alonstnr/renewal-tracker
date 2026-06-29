@@ -1,5 +1,5 @@
 import Airtable, { type FieldSet, type Record as AirtableRecord } from "airtable";
-import { F, TABLES } from "./schema";
+import { F, TABLES, type Role } from "./schema";
 import type {
   Business,
   ChecklistTask,
@@ -7,6 +7,7 @@ import type {
   License,
   LicenseDocument,
   Requirement,
+  User,
 } from "./types";
 
 /**
@@ -53,6 +54,11 @@ function num(value: unknown): number | undefined {
 function linkIds(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((v): v is string => typeof v === "string");
+}
+
+/** Escape a value for safe interpolation inside an Airtable filterByFormula string literal. */
+function escapeFormulaValue(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 }
 
 function attachments(value: unknown): LicenseDocument[] {
@@ -105,6 +111,19 @@ function toBusiness(r: AirtableRecord<FieldSet>): Business {
     state: str(f[F.businesses.state]),
     address: str(f[F.businesses.address]),
     contactEmail: str(f[F.businesses.contactEmail]),
+    ownerIds: linkIds(f[F.businesses.owner]),
+  };
+}
+
+function toUser(r: AirtableRecord<FieldSet>): User {
+  const f = r.fields;
+  return {
+    id: r.id,
+    email: str(f[F.users.email]) ?? "",
+    name: str(f[F.users.name]),
+    role: (str(f[F.users.role]) as Role) ?? "standard",
+    googleSub: str(f[F.users.googleSub]),
+    lastLogin: str(f[F.users.lastLogin]),
   };
 }
 
@@ -152,6 +171,64 @@ export const jurisdictions = {
     selectAll(TABLES.jurisdictions, toJurisdiction, {
       sort: [{ field: F.jurisdictions.name }],
     }),
+};
+
+// ---------- Users (auth) ----------
+
+/** Emails that should always be treated as admins (comma-separated env var). */
+function adminEmails(): Set<string> {
+  return new Set(
+    (process.env.ADMIN_EMAILS ?? "")
+      .split(",")
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean)
+  );
+}
+
+export const users = {
+  async getByEmail(email: string): Promise<User | null> {
+    const rows = await getBase()(TABLES.users)
+      .select({
+        maxRecords: 1,
+        filterByFormula: `LOWER({${F.users.email}}) = '${escapeFormulaValue(email.toLowerCase())}'`,
+      })
+      .all();
+    return rows[0] ? toUser(rows[0]) : null;
+  },
+
+  /**
+   * Find-or-create the user for a Google sign-in. Promotes to admin when the email
+   * is listed in ADMIN_EMAILS, and refreshes name / last-login. Returns the stored user.
+   */
+  async upsert(input: { email: string; name?: string; sub?: string }): Promise<User> {
+    const email = input.email;
+    const isAdmin = adminEmails().has(email.toLowerCase());
+    const existing = await this.getByEmail(email);
+    const now = new Date().toISOString().slice(0, 10);
+
+    if (existing) {
+      const patch: FieldSet = { [F.users.lastLogin]: now };
+      if (input.name && input.name !== existing.name) patch[F.users.name] = input.name;
+      if (input.sub && input.sub !== existing.googleSub) patch[F.users.googleSub] = input.sub;
+      // Promote (never auto-demote) based on the admin allowlist.
+      if (isAdmin && existing.role !== "admin") patch[F.users.role] = "admin";
+      const updated = await getBase()(TABLES.users).update([{ id: existing.id, fields: patch }]);
+      return toUser(updated[0]);
+    }
+
+    const created = await getBase()(TABLES.users).create([
+      {
+        fields: {
+          [F.users.email]: email,
+          [F.users.name]: input.name ?? "",
+          [F.users.role]: isAdmin ? "admin" : "standard",
+          [F.users.googleSub]: input.sub ?? "",
+          [F.users.lastLogin]: now,
+        },
+      },
+    ]);
+    return toUser(created[0]);
+  },
 };
 
 // ---------- Requirements (the regulatory dataset) ----------
@@ -214,6 +291,13 @@ export const businesses = {
   list: () =>
     selectAll(TABLES.businesses, toBusiness, { sort: [{ field: F.businesses.name }] }),
 
+  /** Businesses owned by a given user (matched on the Owner link's email). */
+  listForOwner: (email: string) =>
+    selectAll(TABLES.businesses, toBusiness, {
+      sort: [{ field: F.businesses.name }],
+      filterByFormula: `{${F.businesses.owner}} = '${escapeFormulaValue(email)}'`,
+    }),
+
   async get(id: string): Promise<Business | null> {
     try {
       return toBusiness(await getBase()(TABLES.businesses).find(id));
@@ -248,6 +332,7 @@ function businessFields(input: Partial<Business>): FieldSet {
   if (input.state !== undefined) fields[F.businesses.state] = input.state;
   if (input.address !== undefined) fields[F.businesses.address] = input.address;
   if (input.contactEmail !== undefined) fields[F.businesses.contactEmail] = input.contactEmail;
+  if (input.ownerIds !== undefined) fields[F.businesses.owner] = input.ownerIds;
   return fields;
 }
 
@@ -363,4 +448,74 @@ export async function listEnrichedLicenses(): Promise<EnrichedLicense[]> {
       .filter(Boolean)
       .join(", "),
   }));
+}
+
+// ---------- Per-user scoping ----------
+//
+// Ownership is anchored on Businesses (the Owner link → Users). Licenses and Tasks
+// inherit ownership through their parent business. Admins are superusers and bypass
+// every scope check.
+
+export interface OwnerCtx {
+  email: string;
+  role: Role;
+  /** Airtable Users record id — used to set the Owner link on new businesses. */
+  uid: string;
+}
+
+const isAdmin = (ctx: OwnerCtx) => ctx.role === "admin";
+
+/** Businesses visible to the current user: all for admins, owned-only otherwise. */
+export function listBusinessesScoped(ctx: OwnerCtx): Promise<Business[]> {
+  return isAdmin(ctx) ? businesses.list() : businesses.listForOwner(ctx.email);
+}
+
+/** Enriched licenses visible to the current user (admin → all; else only on owned businesses). */
+export async function listEnrichedLicensesScoped(ctx: OwnerCtx): Promise<EnrichedLicense[]> {
+  const all = await listEnrichedLicenses();
+  if (isAdmin(ctx)) return all;
+  const owned = new Set((await businesses.listForOwner(ctx.email)).map((b) => b.id));
+  return all.filter((l) => l.businessIds.some((id) => owned.has(id)));
+}
+
+/** True when the user owns the business (admins always pass). */
+export async function canAccessBusiness(business: Business, ctx: OwnerCtx): Promise<boolean> {
+  if (isAdmin(ctx)) return true;
+  const owned = new Set((await businesses.listForOwner(ctx.email)).map((b) => b.id));
+  return business.ownerIds.some((id) => owned.has(id)) || owned.has(business.id);
+}
+
+/** True when the user owns at least one of the given businesses (admins always pass). */
+export async function canAccessBusinessIds(businessIds: string[], ctx: OwnerCtx): Promise<boolean> {
+  if (isAdmin(ctx)) return true;
+  const owned = new Set((await businesses.listForOwner(ctx.email)).map((b) => b.id));
+  return businessIds.some((id) => owned.has(id));
+}
+
+/** True when the user owns the license (via its business). */
+export async function canAccessLicense(license: License, ctx: OwnerCtx): Promise<boolean> {
+  return canAccessBusinessIds(license.businessIds, ctx);
+}
+
+/** True when the user owns the license referenced by a license id. */
+export async function canAccessLicenseId(licenseId: string, ctx: OwnerCtx): Promise<boolean> {
+  if (isAdmin(ctx)) return true;
+  const license = await licenses.get(licenseId);
+  if (!license) return false;
+  return canAccessLicense(license, ctx);
+}
+
+/** True when the user owns the task (via its license → business). */
+export async function canAccessTaskId(taskId: string, ctx: OwnerCtx): Promise<boolean> {
+  if (isAdmin(ctx)) return true;
+  try {
+    const rec = await getBase()(TABLES.tasks).find(taskId);
+    const task = toTask(rec);
+    for (const licenseId of task.licenseIds) {
+      if (await canAccessLicenseId(licenseId, ctx)) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
 }

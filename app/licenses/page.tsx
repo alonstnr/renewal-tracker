@@ -1,6 +1,11 @@
 import Link from "next/link";
 import SetupNotice from "@/components/SetupNotice";
-import { isAirtableConfigured, listEnrichedLicenses, type EnrichedLicense } from "@/lib/airtable";
+import {
+  isAirtableConfigured,
+  listEnrichedLicensesScoped,
+  type EnrichedLicense,
+} from "@/lib/airtable";
+import { getCtx } from "@/lib/session";
 import { formatDate, urgencyOf } from "@/lib/dates";
 
 export const dynamic = "force-dynamic";
@@ -8,10 +13,11 @@ export const dynamic = "force-dynamic";
 export default async function LicensesPage() {
   if (!isAirtableConfigured()) return <SetupNotice />;
 
+  const ctx = await getCtx();
   let list: EnrichedLicense[] = [];
   let error: string | null = null;
   try {
-    list = await listEnrichedLicenses();
+    if (ctx) list = await listEnrichedLicensesScoped(ctx);
   } catch (err) {
     error = (err as Error).message;
   }
